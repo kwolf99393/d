@@ -25,6 +25,7 @@ public final class ModuleManager {
         register(new Reach());
         register(new TriggerBot());
         register(new Chase());
+        register(new MaceBot());
         register(new AutoArmor());
         register(new AutoTotem());
         register(new AutoPotion());
