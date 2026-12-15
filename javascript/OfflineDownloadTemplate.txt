@@ -3,25 +3,20 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0">
-    <meta name="description" content="Eaglercraft 1.12.2 Offline Download">
-    <meta name="keywords" content="eaglercraft, minecraft">
+    <meta name="description" content="Shadow Client Offline">
+    <meta name="keywords" content="shadow, minecraft">
     <title>Shadow Client</title>
     <meta property="og:locale" content="en-US">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="Eaglercraft 1.12.2 Offline">
-    <meta property="og:description" content="this file is not a website, whoever uploaded it to this URL is a dumbass">
+    <meta property="og:title" content="Shadow Client Offline">
+    <meta property="og:description" content="Shadow Client offline download">
     <script type="text/javascript">
         "use strict";
         var relayId = Math.floor(Math.random() * 3);
-
-        // %%%%%%%%% launch options %%%%%%%%%%%%
-
         window.eaglercraftXOpts = {
             container: "game_frame",
             worldsDB: "worlds"
         };
-
-        // %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
     </script>
     <script type="text/javascript">
         "use strict";
@@ -32,13 +27,11 @@
         "use strict";
         (function(){
             window.eaglercraftXOpts.assetsURI = ${assets_epk};
-
             var launchInterval = -1;
             var launchCounter = 1;
             var launchCountdownNumberElement = null;
             var launchCountdownProgressElement = null;
             var launchSkipCountdown = false;
-
             var launchTick = function() {
                 launchCountdownNumberElement.innerText = "" + Math.floor(6.0 - launchCounter * 0.06);
                 launchCountdownProgressElement.style.width = "" + launchCounter + "%";
@@ -51,7 +44,6 @@
                     }, 50);
                 }
             };
-
             window.addEventListener("load", function() {
                 launchCountdownNumberElement = document.getElementById("launchCountdownNumber");
                 launchCountdownProgressElement = document.getElementById("launchCountdownProgress");
@@ -60,16 +52,9 @@
                     launchSkipCountdown = true;
                 });
                 document.getElementById("skipCountdown").focus();
-                /*
-                document.getElementById("bootMenu").addEventListener("click", function() {
-                    launchSkipCountdown = true;
-                    window.eaglercraftXOpts.showBootMenuOnLaunch = true;
-                });
-                */
             });
         })();
     </script>
-    <link type="image/png" rel="shortcut icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAkElEQVR4nO3XoQ2AQAyG0RMoJkCzE7OwE0sWS4IDLj3SJz5R9+e5tnWPqFzLHpAdgOsxzUuJAAAAAAAAAADvALYjUgIAAAAAACMDfDGwdwAAAAAAAAAAAAAAAPAMAQAAAACAJwC9AwAAAAAAAAAAAAAAwJgA5Z8hAAAAACgN8OcAAAAAAAAAAHeAigHIHpDdCYuCYK7WaFViAAAAAElFTkSuQmCC">
 </head>
 <body style="margin:0px;width:100%;height:100%;overflow:hidden;background-color:#121212;" id="game_frame">
     <div style="margin:0px;width:100%;height:100%;font-family:sans-serif;display:flex;align-items:center;user-select:none;" id="launch_countdown_screen">
