@@ -28,8 +28,8 @@ import java.util.List;
  *   - mace  = axe
  *   - wind charge = snowball
  *
- * State machine: FIND → APPROACH → LAUNCH → SMASH → RECOVER
- * Throws snowball AT the target, then falls/smashes with axe.
+ * Flow: get near target → jump → throw snowball at GROUND under feet
+ * so the blast launches YOU up → fall onto target → axe smash.
  */
 public class MaceBot extends Module {
 
@@ -49,7 +49,8 @@ public class MaceBot extends Module {
     private final BooleanSetting critOnly = new BooleanSetting("FallHitOnly", true);
     private final BooleanSetting multiHit = new BooleanSetting("GroundCombo", true);
     private final NumberSetting groundAps = new NumberSetting("GroundAPS", 9.0, 4.0, 15.0, 0.5);
-    private final NumberSetting throwLead = new NumberSetting("ThrowLead", 1.6, 0.0, 4.0, 0.1);
+    /** Pitch when throwing at ground. 90 = straight down. Lower = slightly forward. */
+    private final NumberSetting groundPitch = new NumberSetting("GroundPitch", 88.0, 70.0, 90.0, 1.0);
 
     private Phase phase = Phase.IDLE;
     private EntityLivingBase target;
@@ -59,6 +60,7 @@ public class MaceBot extends Module {
     private long lastGroundHit;
     private boolean holdingForward;
     private double peakY;
+    private boolean threwThisLaunch;
 
     public MaceBot() {
         super("MaceBot", "Axe mace + snowball wind-charge smash bot", Category.COMBAT);
@@ -74,7 +76,7 @@ public class MaceBot extends Module {
         addSetting(critOnly);
         addSetting(multiHit);
         addSetting(groundAps);
-        addSetting(throwLead);
+        addSetting(groundPitch);
     }
 
     @Override
@@ -97,8 +99,8 @@ public class MaceBot extends Module {
             return;
         }
 
-        // Don't override aim while throwing — throwWindCharge sets its own aim
-        if (phase != Phase.LAUNCH || phaseTicks < 2 || phaseTicks > 5) {
+        // Face target except during the ground-throw frame
+        if (!(phase == Phase.LAUNCH && phaseTicks >= 2 && phaseTicks <= 4)) {
             face(mc, target);
         }
 
@@ -126,6 +128,7 @@ public class MaceBot extends Module {
         phase = Phase.APPROACH;
         double d = dist(mc.player, target);
 
+        // Already falling onto them
         if (!mc.player.onGround && mc.player.motionY < fallSpeed.getValue()
                 && d <= smashRange.getValue() + 1.5) {
             switchToMace(mc);
@@ -134,18 +137,13 @@ public class MaceBot extends Module {
             return;
         }
 
-        if (d <= smashRange.getValue() + 2.0 && mc.player.onGround) {
+        // Close enough on ground → launch sequence
+        if (d <= smashRange.getValue() + 2.5 && mc.player.onGround) {
             phase = Phase.LAUNCH;
             phaseTicks = 0;
             peakY = mc.player.posY;
+            threwThisLaunch = false;
             return;
-        }
-
-        // Mid-range: throw wind charge AT them while closing
-        if (useSnowball.isEnabled() && d > smashRange.getValue() + 1.0
-                && d < range.getValue() * 0.85 && snowballCooldown <= 0
-                && mc.player.onGround) {
-            throwWindChargeAtTarget(mc);
         }
 
         if (chase.isEnabled()) {
@@ -164,6 +162,7 @@ public class MaceBot extends Module {
         holdForward(mc, false);
         phaseTicks++;
 
+        // 1) Jump
         if (phaseTicks == 1 && mc.player.onGround) {
             mc.player.jump();
             peakY = mc.player.posY;
@@ -171,24 +170,33 @@ public class MaceBot extends Module {
 
         if (mc.player.posY > peakY) peakY = mc.player.posY;
 
-        // Fire wind charge AT the target (not straight up)
-        if (useSnowball.isEnabled() && phaseTicks >= 2 && phaseTicks <= 5 && snowballCooldown <= 0) {
-            throwWindChargeAtTarget(mc);
+        // 2) Throw snowball at the GROUND under/near feet → blast launches YOU up
+        if (useSnowball.isEnabled() && !threwThisLaunch
+                && phaseTicks >= 2 && phaseTicks <= 4
+                && snowballCooldown <= 0) {
+            throwWindChargeAtGround(mc);
+            threwThisLaunch = true;
         }
 
-        if (phaseTicks >= 5) switchToMace(mc);
+        // 3) Swap back to axe (mace)
+        if (phaseTicks >= 4) switchToMace(mc);
 
+        // 4) Once rising/falling from the boost → smash phase
         double gained = peakY - target.posY;
-        boolean highEnough = gained >= launchHeight.getValue() || mc.player.motionY < -0.1;
-        if (phaseTicks > 4 && highEnough && mc.player.motionY < 0.05) {
+        boolean highEnough = gained >= launchHeight.getValue()
+                || mc.player.motionY < -0.05
+                || (threwThisLaunch && phaseTicks >= 6);
+        if (phaseTicks > 4 && highEnough) {
             phase = Phase.SMASH;
             phaseTicks = 0;
             switchToMace(mc);
+            face(mc, target);
         }
 
         if (phaseTicks > 25) {
             phase = Phase.APPROACH;
             phaseTicks = 0;
+            threwThisLaunch = false;
         }
     }
 
@@ -199,7 +207,8 @@ public class MaceBot extends Module {
         face(mc, target);
         double d = dist(mc.player, target);
 
-        if (d > 1.2 && d < range.getValue()) {
+        // Keep drifting onto them while airborne
+        if (d > 1.0 && d < range.getValue()) {
             holdForward(mc, true);
         } else {
             holdForward(mc, false);
@@ -235,66 +244,34 @@ public class MaceBot extends Module {
     private void doRecover(Minecraft mc) {
         holdForward(mc, false);
         recoverLeft--;
-
-        // Peel / poke with snowball aimed at them
-        if (useSnowball.isEnabled() && recoverLeft == recoverTicks.getInt() - 1 && snowballCooldown <= 0) {
-            double d = dist(mc.player, target);
-            if (d < 6.0) {
-                throwWindChargeAtTarget(mc);
-                switchToMace(mc);
-            }
-        }
+        face(mc, target);
 
         if (recoverLeft <= 0) {
             phase = Phase.APPROACH;
             phaseTicks = 0;
+            threwThisLaunch = false;
         }
     }
 
-    /** Aim snowball at target body with motion lead, then throw. */
-    private void throwWindChargeAtTarget(Minecraft mc) {
+    /**
+     * Look almost straight down at the ground under / slightly in front of feet,
+     * then right-click snowball. Blast launches the player upward.
+     */
+    private void throwWindChargeAtGround(Minecraft mc) {
         if (!switchToSnowball(mc)) return;
-        if (target == null) return;
 
-        aimSnowball(mc, target);
+        // Face roughly toward target yaw so boost doesn't send you the wrong way,
+        // but pitch hard into the ground.
+        if (target != null) {
+            double dx = target.posX - mc.player.posX;
+            double dz = target.posZ - mc.player.posZ;
+            mc.player.rotationYaw = (float) (MathHelper.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        }
+        mc.player.rotationPitch = (float) groundPitch.getValue(); // ~88 = nearly straight down
 
         mc.playerController.processRightClick(mc.player, mc.world, EnumHand.MAIN_HAND);
         mc.player.swingArm(EnumHand.MAIN_HAND);
-        snowballCooldown = 8;
-    }
-
-    /**
- * Predict where the target will be and set yaw/pitch for snowball trajectory.
- * Snowballs in 1.12 are ~1.5 speed with gravity; simple lead works well at PvP ranges.
- */
-    private void aimSnowball(Minecraft mc, EntityLivingBase t) {
-        double lead = throwLead.getValue();
-        double vx = t.posX - t.lastTickPosX;
-        double vy = t.posY - t.lastTickPosY;
-        double vz = t.posZ - t.lastTickPosZ;
-
-        // Aim at mid-body, not feet
-        double tx = t.posX + vx * lead;
-        double ty = t.posY + t.getEyeHeight() * 0.45 + vy * lead;
-        double tz = t.posZ + vz * lead;
-
-        double dx = tx - mc.player.posX;
-        double dy = ty - (mc.player.posY + mc.player.getEyeHeight());
-        double dz = tz - mc.player.posZ;
-
-        double horiz = MathHelper.sqrt(dx * dx + dz * dz);
-
-        // Slight gravity compensation so throws land on body at mid range
-        double dist3 = MathHelper.sqrt(dx * dx + dy * dy + dz * dz);
-        double gravityBias = Math.min(8.0, dist3 * 0.12);
-        dy += gravityBias;
-
-        mc.player.rotationYaw = (float) (MathHelper.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
-        mc.player.rotationPitch = (float) (-(MathHelper.atan2(dy, horiz) * 180.0 / Math.PI));
-
-        // Clamp pitch so we never throw into the floor or straight up by accident
-        if (mc.player.rotationPitch > 80.0f) mc.player.rotationPitch = 80.0f;
-        if (mc.player.rotationPitch < -80.0f) mc.player.rotationPitch = -80.0f;
+        snowballCooldown = 10;
     }
 
     private void tryGroundHit(Minecraft mc) {
@@ -411,6 +388,7 @@ public class MaceBot extends Module {
         phase = Phase.IDLE;
         phaseTicks = 0;
         target = null;
+        threwThisLaunch = false;
         holdForward(mc, false);
     }
 
