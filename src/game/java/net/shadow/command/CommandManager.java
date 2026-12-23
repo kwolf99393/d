@@ -5,6 +5,7 @@ import net.lax1dude.eaglercraft.KeyboardConstants;
 import net.minecraft.util.text.TextComponentString;
 import net.shadow.core.ClientCore;
 import net.shadow.module.Module;
+import net.shadow.module.impl.render.Waypoints;
 import net.shadow.module.settings.BooleanSetting;
 import net.shadow.module.settings.ColorSetting;
 import net.shadow.module.settings.KeybindSetting;
@@ -28,8 +29,8 @@ public final class CommandManager {
         try {
             switch (cmd) {
                 case "help":
-                    chat(".help .toggle <module> .<module> .bind <module> <key|none>");
-                    chat(".set <module> <setting> <value> .modules .panic .unpanic .friend .config");
+                    chat(".help .toggle .bind .unbind .binds .set .modules");
+                    chat(".panic .unpanic .friend .config .waypoint .vclip .hclip .tp");
                     break;
                 case "toggle":
                 case "t":
@@ -45,6 +46,12 @@ public final class CommandManager {
                     break;
                 case "bind":
                     bind(args);
+                    break;
+                case "unbind":
+                    unbind(args);
+                    break;
+                case "binds":
+                    listBinds();
                     break;
                 case "set":
                     set(args);
@@ -87,6 +94,19 @@ public final class CommandManager {
                     else if (args[0].equalsIgnoreCase("list"))
                         for (String c : ClientCore.getInstance().getConfigManager().list()) chat(c);
                     break;
+                case "waypoint":
+                case "wp":
+                    waypoint(args);
+                    break;
+                case "vclip":
+                    vclip(args);
+                    break;
+                case "hclip":
+                    hclip(args);
+                    break;
+                case "tp":
+                    tp(args);
+                    break;
                 default:
                     Module directModule = findModule(parts, 0, 1).module;
                     if (directModule == null) {
@@ -100,6 +120,159 @@ public final class CommandManager {
             chat("Error: " + e.getMessage());
         }
         return true;
+    }
+
+    private void unbind(String[] args) {
+        if (args.length < 1) {
+            chat("Usage: .unbind <module|all>");
+            return;
+        }
+        if (args[0].equalsIgnoreCase("all")) {
+            int n = 0;
+            for (Module mod : ClientCore.getInstance().getModuleManager().getModules()) {
+                if (mod.getKey() != 0) {
+                    mod.getKeybind().setKey(0);
+                    n++;
+                }
+            }
+            chat("Unbound " + n + " modules");
+            return;
+        }
+        ModuleMatch match = findModule(args, 0, args.length);
+        if (match.module == null) {
+            chat("Unknown module: " + join(args, 0, args.length));
+            return;
+        }
+        match.module.getKeybind().setKey(0);
+        chat(match.module.getName() + " unbound");
+    }
+
+    private void listBinds() {
+        boolean any = false;
+        for (Module mod : ClientCore.getInstance().getModuleManager().getModules()) {
+            if (mod.getKey() == 0) continue;
+            any = true;
+            String keyName;
+            try {
+                keyName = KeyboardConstants.getKeyName(mod.getKey());
+            } catch (Throwable t) {
+                keyName = String.valueOf(mod.getKey());
+            }
+            chat(mod.getName() + " -> " + keyName);
+        }
+        if (!any) chat("No binds set");
+    }
+
+    private void waypoint(String[] args) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (args.length < 1) {
+            chat("Usage: .waypoint add [name] | list | del <name> | clear");
+            return;
+        }
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("list")) {
+            if (Waypoints.all().isEmpty()) { chat("No waypoints"); return; }
+            for (Waypoints.Point p : Waypoints.all()) {
+                chat((p.on ? "[ON] " : "[OFF] ") + p.name + " " + p.x + " " + p.y + " " + p.z);
+            }
+        } else if (sub.equals("clear")) {
+            Waypoints.all().clear();
+            Waypoints.save();
+            chat("Cleared waypoints");
+        } else if (sub.equals("del") || sub.equals("remove")) {
+            if (args.length < 2) { chat("Usage: .waypoint del <name>"); return; }
+            String name = join(args, 1, args.length);
+            Waypoints.Point found = null;
+            for (Waypoints.Point p : Waypoints.all()) {
+                if (p.name.equalsIgnoreCase(name)) { found = p; break; }
+            }
+            if (found == null) { chat("Not found: " + name); return; }
+            Waypoints.all().remove(found);
+            Waypoints.save();
+            chat("Deleted " + found.name);
+        } else if (sub.equals("add")) {
+            if (mc.player == null) return;
+            Waypoints.Point p = new Waypoints.Point();
+            p.x = (int) Math.floor(mc.player.posX);
+            p.y = (int) Math.floor(mc.player.posY);
+            p.z = (int) Math.floor(mc.player.posZ);
+            p.dim = mc.player.dimension;
+            p.color = 0;
+            p.icon = 0;
+            p.on = true;
+            p.name = args.length > 1 ? join(args, 1, args.length) : ("WP" + Waypoints.all().size());
+            Waypoints.all().add(p);
+            Waypoints.save();
+            chat("Added " + p.name + " at " + p.x + " " + p.y + " " + p.z);
+        } else {
+            chat("Usage: .waypoint add [name] | list | del <name> | clear");
+        }
+    }
+
+    private void vclip(String[] args) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player == null) return;
+        if (args.length < 1) { chat("Usage: .vclip <blocks>"); return; }
+        try {
+            double d = Double.parseDouble(args[0]);
+            mc.player.setPositionAndUpdate(mc.player.posX, mc.player.posY + d, mc.player.posZ);
+            mc.player.motionY = 0;
+            mc.player.fallDistance = 0;
+            chat("VClipped " + d);
+        } catch (NumberFormatException e) {
+            chat("Invalid number");
+        }
+    }
+
+    private void hclip(String[] args) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player == null) return;
+        if (args.length < 1) { chat("Usage: .hclip <blocks>"); return; }
+        try {
+            double d = Double.parseDouble(args[0]);
+            float yaw = mc.player.rotationYaw;
+            double rad = Math.toRadians(yaw);
+            double x = mc.player.posX - Math.sin(rad) * d;
+            double z = mc.player.posZ + Math.cos(rad) * d;
+            mc.player.setPositionAndUpdate(x, mc.player.posY, z);
+            mc.player.motionX = 0;
+            mc.player.motionZ = 0;
+            chat("HClipped " + d);
+        } catch (NumberFormatException e) {
+            chat("Invalid number");
+        }
+    }
+
+    private void tp(String[] args) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player == null) return;
+        if (args.length == 1) {
+            // .tp <waypointName>
+            for (Waypoints.Point p : Waypoints.all()) {
+                if (p.name.equalsIgnoreCase(args[0])) {
+                    mc.player.setPositionAndUpdate(p.x + 0.5, p.y, p.z + 0.5);
+                    mc.player.motionX = mc.player.motionY = mc.player.motionZ = 0;
+                    chat("TP to " + p.name);
+                    return;
+                }
+            }
+            chat("Waypoint not found: " + args[0]);
+            return;
+        }
+        if (args.length >= 3) {
+            try {
+                double x = Double.parseDouble(args[0]);
+                double y = Double.parseDouble(args[1]);
+                double z = Double.parseDouble(args[2]);
+                mc.player.setPositionAndUpdate(x, y, z);
+                mc.player.motionX = mc.player.motionY = mc.player.motionZ = 0;
+                chat("TP to " + x + " " + y + " " + z);
+            } catch (NumberFormatException e) {
+                chat("Usage: .tp <x> <y> <z> | .tp <waypoint>");
+            }
+            return;
+        }
+        chat("Usage: .tp <x> <y> <z> | .tp <waypoint>");
     }
 
     private void bind(String[] args) {

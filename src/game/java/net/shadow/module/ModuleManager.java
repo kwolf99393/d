@@ -91,6 +91,7 @@ public final class ModuleManager {
         register(new OreMiner());
         register(new AutoMine());
         register(new FastLadder());
+        register(new BaseFinder());
 
         // Misc
         register(new AutoReconnect());
@@ -101,6 +102,7 @@ public final class ModuleManager {
         register(new NameProtect());
         register(new FakeLag());
         register(new ServerInfo());
+        register(new ForceTP());
         register(new ClickGUIModule());
 
         // HUD

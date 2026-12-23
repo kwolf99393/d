@@ -1,5 +1,6 @@
 package net.shadow.gui;
 
+import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.shadow.core.ClientCore;
 import net.shadow.module.Category;
@@ -22,12 +23,15 @@ public class ClickGuiScreen extends GuiScreen {
 
     @Override
     public void initGui() {
-        buttonList.add(new net.minecraft.client.gui.GuiButton(1, width / 2 - 50, height - 24, 100, 20, "Edit HUD"));
+        buttonList.clear();
+        buttonList.add(new GuiButton(1, width / 2 - 105, height - 24, 100, 20, "Edit HUD"));
+        buttonList.add(new GuiButton(2, width / 2 + 5, height - 24, 100, 20, "Waypoints"));
     }
 
     @Override
-    protected void actionPerformed(net.minecraft.client.gui.GuiButton button) {
+    protected void actionPerformed(GuiButton button) {
         if (button.id == 1) mc.displayGuiScreen(new HudEditorScreen());
+        if (button.id == 2) mc.displayGuiScreen(new WaypointListScreen());
     }
 
     private int panelWidth() {
@@ -85,7 +89,9 @@ public class ClickGuiScreen extends GuiScreen {
             int px = panelX(cat);
             int panelWidth = panelWidth();
             if (mouseX >= px && mouseX <= px + panelWidth && mouseY >= y0 && mouseY <= y0 + 14) {
-                boolean open = !expanded[cat.ordinal()]; java.util.Arrays.fill(expanded, false); expanded[cat.ordinal()] = open;
+                boolean open = !expanded[cat.ordinal()];
+                java.util.Arrays.fill(expanded, false);
+                expanded[cat.ordinal()] = open;
                 return;
             }
             if (!expanded[cat.ordinal()]) continue;
