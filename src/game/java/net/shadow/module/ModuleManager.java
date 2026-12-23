@@ -17,6 +17,7 @@ public final class ModuleManager {
     private final List<Module> modules = new ArrayList<>();
 
     public void init() {
+        // Combat
         register(new KillAura());
         register(new AimAssist());
         register(new AutoClicker());
@@ -26,14 +27,20 @@ public final class ModuleManager {
         register(new TriggerBot());
         register(new Chase());
         register(new MaceBot());
+        register(new KeepSprint());
+        register(new WTap());
+        register(new TargetStrafe());
+        register(new AutoBlock());
         register(new AutoArmor());
         register(new AutoTotem());
         register(new AutoPotion());
         register(new BowAimbot());
         register(new Hitboxes());
 
+        // Movement
         register(new Sprint());
         register(new Speed());
+        register(new Strafe());
         register(new Fly());
         register(new BHop());
         register(new Step());
@@ -42,6 +49,7 @@ public final class ModuleManager {
         register(new Spider());
         register(new NoSlow());
         register(new NoFall());
+        register(new AntiVoid());
         register(new SafeWalk());
         register(new Scaffold());
         register(new ElytraAssist());
@@ -49,6 +57,7 @@ public final class ModuleManager {
         register(new Timer());
         register(new AirJump());
 
+        // Player
         register(new AutoRespawn());
         register(new FastPlace());
         register(new FastBreak());
@@ -56,12 +65,14 @@ public final class ModuleManager {
         register(new ChestStealer());
         register(new InventoryCleaner());
         register(new AutoEat());
+        register(new Refill());
         register(new Freecam());
         register(new Blink());
         register(new NoRotate());
         register(new AntiHunger());
         register(new FastUse());
 
+        // Render
         register(new ESP());
         register(new Tracers());
         register(new Nametags());
@@ -75,11 +86,13 @@ public final class ModuleManager {
         register(new Zoom());
         register(new Breadcrumbs());
 
+        // World
         register(new Nuker());
         register(new OreMiner());
         register(new AutoMine());
         register(new FastLadder());
 
+        // Misc
         register(new AutoReconnect());
         register(new ChatFilter());
         register(new AntiBot());
@@ -90,6 +103,7 @@ public final class ModuleManager {
         register(new ServerInfo());
         register(new ClickGUIModule());
 
+        // HUD
         register(new ArrayListHUD());
         register(new net.shadow.module.impl.hud.Stopwatch());
         register(new net.shadow.module.impl.hud.SessionTimer());
