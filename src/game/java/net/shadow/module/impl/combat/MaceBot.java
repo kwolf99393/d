@@ -267,7 +267,7 @@ public class MaceBot extends Module {
             double dz = target.posZ - mc.player.posZ;
             mc.player.rotationYaw = (float) (MathHelper.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
         }
-        mc.player.rotationPitch = (float) groundPitch.getValue(); // ~88 = nearly straight down
+        mc.player.rotationPitch = groundPitch.getFloat(); // ~88 = nearly straight down
 
         mc.playerController.processRightClick(mc.player, mc.world, EnumHand.MAIN_HAND);
         mc.player.swingArm(EnumHand.MAIN_HAND);
