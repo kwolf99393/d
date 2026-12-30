@@ -18,8 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Ore ESP: scans nearby blocks and draws markers + lines to valuable ores.
- * (Full cave-xray opacity needs renderer hooks; this is the working client-side version.)
+ * Ore ESP: scans nearby blocks and draws markers + labels on valuable ores.
  */
 public class Xray extends Module {
     private final NumberSetting range = new NumberSetting("Range", 24.0, 8.0, 48.0, 2.0);
@@ -64,7 +63,6 @@ public class Xray extends Module {
             hits.clear();
             int r = range.getInt();
             BlockPos center = new BlockPos(mc.player);
-            // Scan in shells — prioritize lower y for diamonds
             for (int x = -r; x <= r; x++) {
                 for (int y = -r; y <= r; y++) {
                     for (int z = -r; z <= r; z++) {
@@ -85,7 +83,6 @@ public class Xray extends Module {
             Minecraft mc = Minecraft.getMinecraft();
             if (mc.player == null) return;
 
-            ScaledHelper:
             for (OreHit hit : hits) {
                 WorldToScreen.ScreenPos sp = WorldToScreen.project(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
                 if (!sp.visible) continue;
