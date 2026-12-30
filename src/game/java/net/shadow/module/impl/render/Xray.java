@@ -18,9 +18,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Ore ESP: scans nearby blocks and draws markers + labels on valuable ores.
+ * Real xray (hides non-ore blocks via BlockRendererDispatcher) + ore ESP markers.
  */
 public class Xray extends Module {
+    private static volatile boolean filteringEnabled;
+
     private final NumberSetting range = new NumberSetting("Range", 24.0, 8.0, 48.0, 2.0);
     private final BooleanSetting diamond = new BooleanSetting("Diamond", true);
     private final BooleanSetting emerald = new BooleanSetting("Emerald", true);
@@ -42,7 +44,7 @@ public class Xray extends Module {
     }
 
     public Xray() {
-        super("Xray", "Highlight nearby ores", Category.RENDER);
+        super("Xray", "Hide stone / highlight ores", Category.RENDER);
         addSetting(range);
         addSetting(diamond);
         addSetting(emerald);
@@ -51,6 +53,51 @@ public class Xray extends Module {
         addSetting(coal);
         addSetting(redstone);
         addSetting(lapis);
+    }
+
+    /** Used by BlockRendererDispatcher to skip non-ore blocks. */
+    public static boolean isFilteringEnabled() {
+        return filteringEnabled;
+    }
+
+    /** Used by BlockRendererDispatcher — keep stone/dirt out when xray is on. */
+    public static boolean isOre(Block block) {
+        return block == Blocks.DIAMOND_ORE
+                || block == Blocks.EMERALD_ORE
+                || block == Blocks.GOLD_ORE
+                || block == Blocks.IRON_ORE
+                || block == Blocks.COAL_ORE
+                || block == Blocks.LAPIS_ORE
+                || block == Blocks.REDSTONE_ORE
+                || block == Blocks.LIT_REDSTONE_ORE
+                || block == Blocks.QUARTZ_ORE
+                || block == Blocks.CHEST
+                || block == Blocks.TRAPPED_CHEST
+                || block == Blocks.ENDER_CHEST
+                || block == Blocks.MOB_SPAWNER
+                || block == Blocks.BEACON
+                || block == Blocks.PORTAL
+                || block == Blocks.END_PORTAL
+                || block == Blocks.END_PORTAL_FRAME;
+    }
+
+    @Override
+    protected void onEnable() {
+        filteringEnabled = true;
+        reloadChunks();
+    }
+
+    @Override
+    protected void onDisable() {
+        filteringEnabled = false;
+        hits.clear();
+        scanTick = 0;
+        reloadChunks();
+    }
+
+    private void reloadChunks() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.renderGlobal != null) mc.renderGlobal.loadRenderers();
     }
 
     @Override
@@ -107,11 +154,5 @@ public class Xray extends Module {
         if (redstone.isEnabled() && (b == Blocks.REDSTONE_ORE || b == Blocks.LIT_REDSTONE_ORE)) return 0xFF3333;
         if (lapis.isEnabled() && b == Blocks.LAPIS_ORE) return 0x3355FF;
         return 0;
-    }
-
-    @Override
-    protected void onDisable() {
-        hits.clear();
-        scanTick = 0;
     }
 }
