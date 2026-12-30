@@ -24,59 +24,46 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * MaceBot for 1.12 "mace" servers where:
- *   - mace  = axe
- *   - wind charge = snowball
- *
- * Flow: get near target → jump → throw snowball at GROUND under feet
- * so the blast launches YOU up → fall onto target → axe smash.
+ * MaceBot: jump → snowball into GROUND (self launch) → axe smash while falling.
+ * Aggressive hit logic — does not wait forever on attack cooldown.
  */
 public class MaceBot extends Module {
 
-    private enum Phase {
-        IDLE, APPROACH, LAUNCH, SMASH, RECOVER
-    }
+    private enum Phase { IDLE, APPROACH, LAUNCH, SMASH, RECOVER }
 
-    private final NumberSetting range = new NumberSetting("Range", 20.0, 6.0, 40.0, 1.0);
-    private final NumberSetting smashRange = new NumberSetting("SmashRange", 4.0, 2.5, 6.0, 0.1);
-    private final NumberSetting launchHeight = new NumberSetting("LaunchHeight", 1.4, 0.6, 3.0, 0.1);
-    private final NumberSetting fallSpeed = new NumberSetting("FallSpeed", -0.55, -1.5, -0.2, 0.05);
-    private final NumberSetting recoverTicks = new NumberSetting("RecoverTicks", 8.0, 2.0, 25.0, 1.0);
+    private final NumberSetting range = new NumberSetting("Range", 24.0, 6.0, 48.0, 1.0);
+    private final NumberSetting smashRange = new NumberSetting("SmashRange", 4.5, 2.5, 7.0, 0.1);
+    private final NumberSetting recoverTicks = new NumberSetting("RecoverTicks", 4.0, 1.0, 20.0, 1.0);
     private final ModeSetting priority = new ModeSetting("Priority", "Distance", "Distance", "Health");
     private final BooleanSetting autoSwitch = new BooleanSetting("AutoSwitch", true);
     private final BooleanSetting useSnowball = new BooleanSetting("WindCharge", true);
     private final BooleanSetting chase = new BooleanSetting("Chase", true);
-    private final BooleanSetting critOnly = new BooleanSetting("FallHitOnly", true);
-    private final BooleanSetting multiHit = new BooleanSetting("GroundCombo", true);
-    private final NumberSetting groundAps = new NumberSetting("GroundAPS", 9.0, 4.0, 15.0, 0.5);
-    /** Pitch when throwing at ground. 90 = straight down. Lower = slightly forward. */
-    private final NumberSetting groundPitch = new NumberSetting("GroundPitch", 88.0, 70.0, 90.0, 1.0);
+    private final BooleanSetting alwaysHit = new BooleanSetting("AlwaysHit", true);
+    private final NumberSetting groundPitch = new NumberSetting("GroundPitch", 90.0, 70.0, 90.0, 1.0);
+    private final NumberSetting hitRange = new NumberSetting("HitRange", 4.5, 3.0, 6.0, 0.1);
 
     private Phase phase = Phase.IDLE;
     private EntityLivingBase target;
     private int phaseTicks;
     private int snowballCooldown;
     private int recoverLeft;
-    private long lastGroundHit;
+    private int attackCooldown;
     private boolean holdingForward;
-    private double peakY;
     private boolean threwThisLaunch;
+    private double peakY;
 
     public MaceBot() {
-        super("MaceBot", "Axe mace + snowball wind-charge smash bot", Category.COMBAT);
+        super("MaceBot", "Ground wind-charge launch + axe smash", Category.COMBAT);
         addSetting(range);
         addSetting(smashRange);
-        addSetting(launchHeight);
-        addSetting(fallSpeed);
         addSetting(recoverTicks);
         addSetting(priority);
         addSetting(autoSwitch);
         addSetting(useSnowball);
         addSetting(chase);
-        addSetting(critOnly);
-        addSetting(multiHit);
-        addSetting(groundAps);
+        addSetting(alwaysHit);
         addSetting(groundPitch);
+        addSetting(hitRange);
     }
 
     @Override
@@ -92,6 +79,7 @@ public class MaceBot extends Module {
         }
 
         if (snowballCooldown > 0) snowballCooldown--;
+        if (attackCooldown > 0) attackCooldown--;
 
         target = findTarget(mc);
         if (target == null) {
@@ -99,8 +87,8 @@ public class MaceBot extends Module {
             return;
         }
 
-        // Face target except during the ground-throw frame
-        if (!(phase == Phase.LAUNCH && phaseTicks >= 2 && phaseTicks <= 4)) {
+        // Keep looking at target except the exact throw frame
+        if (!(phase == Phase.LAUNCH && phaseTicks >= 1 && phaseTicks <= 3)) {
             face(mc, target);
         }
 
@@ -120,7 +108,6 @@ public class MaceBot extends Module {
                 break;
             default:
                 phase = Phase.IDLE;
-                break;
         }
     }
 
@@ -128,17 +115,17 @@ public class MaceBot extends Module {
         phase = Phase.APPROACH;
         double d = dist(mc.player, target);
 
-        // Already falling onto them
-        if (!mc.player.onGround && mc.player.motionY < fallSpeed.getValue()
-                && d <= smashRange.getValue() + 1.5) {
-            switchToMace(mc);
+        // Already in the air near them → smash
+        if (!mc.player.onGround && d <= smashRange.getValue() + 2.0) {
             phase = Phase.SMASH;
             phaseTicks = 0;
+            switchToMace(mc);
+            tryHit(mc);
             return;
         }
 
-        // Close enough on ground → launch sequence
-        if (d <= smashRange.getValue() + 2.5 && mc.player.onGround) {
+        // Close on ground → launch
+        if (d <= smashRange.getValue() + 3.0 && mc.player.onGround) {
             phase = Phase.LAUNCH;
             phaseTicks = 0;
             peakY = mc.player.posY;
@@ -146,15 +133,18 @@ public class MaceBot extends Module {
             return;
         }
 
+        // Chase
         if (chase.isEnabled()) {
             holdForward(mc, true);
             if (sprintOk(mc)) mc.player.setSprinting(true);
-            if (mc.player.onGround && mc.player.isCollidedHorizontally) mc.player.jump();
+            if (mc.player.onGround && (mc.player.isCollidedHorizontally || d < 8.0)) {
+                // small hop while closing sometimes
+            }
         }
 
-        if (multiHit.isEnabled() && d <= smashRange.getValue()
-                && mc.player.onGround && !critOnly.isEnabled()) {
-            tryGroundHit(mc);
+        // Hit on ground while closing if in range
+        if (d <= hitRange.getValue()) {
+            tryHit(mc);
         }
     }
 
@@ -162,80 +152,65 @@ public class MaceBot extends Module {
         holdForward(mc, false);
         phaseTicks++;
 
-        // 1) Jump
-        if (phaseTicks == 1 && mc.player.onGround) {
-            mc.player.jump();
+        // Tick 1: jump
+        if (phaseTicks == 1) {
+            if (mc.player.onGround) mc.player.jump();
             peakY = mc.player.posY;
         }
-
         if (mc.player.posY > peakY) peakY = mc.player.posY;
 
-        // 2) Throw snowball at the GROUND under/near feet → blast launches YOU up
-        if (useSnowball.isEnabled() && !threwThisLaunch
-                && phaseTicks >= 2 && phaseTicks <= 4
-                && snowballCooldown <= 0) {
-            throwWindChargeAtGround(mc);
+        // Tick 2-3: throw snowball straight into the ground under feet
+        if (useSnowball.isEnabled() && !threwThisLaunch && phaseTicks >= 2 && phaseTicks <= 3) {
+            throwAtGround(mc);
             threwThisLaunch = true;
         }
 
-        // 3) Swap back to axe (mace)
-        if (phaseTicks >= 4) switchToMace(mc);
+        // Tick 3+: switch to axe and start smashing
+        if (phaseTicks >= 3) {
+            switchToMace(mc);
+            face(mc, target);
+            tryHit(mc);
+        }
 
-        // 4) Once rising/falling from the boost → smash phase
-        double gained = peakY - target.posY;
-        boolean highEnough = gained >= launchHeight.getValue()
-                || mc.player.motionY < -0.05
-                || (threwThisLaunch && phaseTicks >= 6);
-        if (phaseTicks > 4 && highEnough) {
+        // Enter smash once airborne a moment or already falling
+        if (phaseTicks >= 4 && (!mc.player.onGround || threwThisLaunch)) {
             phase = Phase.SMASH;
             phaseTicks = 0;
             switchToMace(mc);
-            face(mc, target);
         }
 
-        if (phaseTicks > 25) {
-            phase = Phase.APPROACH;
+        if (phaseTicks > 15) {
+            phase = Phase.SMASH;
             phaseTicks = 0;
-            threwThisLaunch = false;
         }
     }
 
     private void doSmash(Minecraft mc) {
         switchToMace(mc);
         phaseTicks++;
-
         face(mc, target);
+
         double d = dist(mc.player, target);
 
-        // Keep drifting onto them while airborne
-        if (d > 1.0 && d < range.getValue()) {
-            holdForward(mc, true);
-        } else {
-            holdForward(mc, false);
+        // Stay on top of them
+        if (d > 1.5 && d < range.getValue()) holdForward(mc, true);
+        else holdForward(mc, false);
+
+        // HIT — every chance we get while near them
+        if (d <= hitRange.getValue()) {
+            tryHit(mc);
         }
 
-        boolean falling = mc.player.motionY <= fallSpeed.getValue() || !mc.player.onGround;
-        if (d <= smashRange.getValue() && falling) {
-            if (!critOnly.isEnabled() || mc.player.motionY < -0.08) {
-                if (mc.player.getCooledAttackStrength(0.5f) >= 0.85f) {
-                    mc.playerController.attackEntity(mc.player, target);
-                    mc.player.swingArm(EnumHand.MAIN_HAND);
-                }
-            }
-        }
-
-        if (mc.player.onGround && phaseTicks > 2) {
-            if (d <= smashRange.getValue() && mc.player.getCooledAttackStrength(0.0f) >= 0.9f) {
-                mc.playerController.attackEntity(mc.player, target);
-                mc.player.swingArm(EnumHand.MAIN_HAND);
-            }
+        // Landed → short recover then go again
+        if (mc.player.onGround && phaseTicks > 3) {
+            tryHit(mc);
             phase = Phase.RECOVER;
             recoverLeft = recoverTicks.getInt();
             phaseTicks = 0;
             holdForward(mc, false);
         }
 
-        if (phaseTicks > 40) {
+        if (phaseTicks > 35) {
             phase = Phase.APPROACH;
             phaseTicks = 0;
         }
@@ -246,6 +221,9 @@ public class MaceBot extends Module {
         recoverLeft--;
         face(mc, target);
 
+        double d = dist(mc.player, target);
+        if (d <= hitRange.getValue()) tryHit(mc);
+
         if (recoverLeft <= 0) {
             phase = Phase.APPROACH;
             phaseTicks = 0;
@@ -253,35 +231,37 @@ public class MaceBot extends Module {
         }
     }
 
-    /**
-     * Look almost straight down at the ground under / slightly in front of feet,
-     * then right-click snowball. Blast launches the player upward.
-     */
-    private void throwWindChargeAtGround(Minecraft mc) {
+    /** Attack as soon as cooldown allows. alwaysHit lowers the bar. */
+    private void tryHit(Minecraft mc) {
+        if (target == null || attackCooldown > 0) return;
+        if (!switchToMace(mc)) return;
+
+        face(mc, target);
+
+        float str = mc.player.getCooledAttackStrength(0.0f);
+        float need = alwaysHit.isEnabled() ? 0.15f : 0.85f;
+        if (str < need) return;
+
+        mc.playerController.attackEntity(mc.player, target);
+        mc.player.swingArm(EnumHand.MAIN_HAND);
+        attackCooldown = alwaysHit.isEnabled() ? 2 : 5;
+    }
+
+    /** Look almost straight down and throw snowball so blast launches YOU. */
+    private void throwAtGround(Minecraft mc) {
         if (!switchToSnowball(mc)) return;
 
-        // Face roughly toward target yaw so boost doesn't send you the wrong way,
-        // but pitch hard into the ground.
+        // Yaw toward target so boost doesn't send you away; pitch into floor
         if (target != null) {
             double dx = target.posX - mc.player.posX;
             double dz = target.posZ - mc.player.posZ;
             mc.player.rotationYaw = (float) (MathHelper.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
         }
-        mc.player.rotationPitch = groundPitch.getFloat(); // ~88 = nearly straight down
+        mc.player.rotationPitch = groundPitch.getFloat(); // 90 = straight down
 
         mc.playerController.processRightClick(mc.player, mc.world, EnumHand.MAIN_HAND);
         mc.player.swingArm(EnumHand.MAIN_HAND);
-        snowballCooldown = 10;
-    }
-
-    private void tryGroundHit(Minecraft mc) {
-        long now = System.currentTimeMillis();
-        if (now - lastGroundHit < 1000.0 / groundAps.getValue()) return;
-        if (mc.player.getCooledAttackStrength(0.5f) < 0.9f) return;
-        switchToMace(mc);
-        mc.playerController.attackEntity(mc.player, target);
-        mc.player.swingArm(EnumHand.MAIN_HAND);
-        lastGroundHit = now;
+        snowballCooldown = 8;
     }
 
     private boolean switchToMace(Minecraft mc) {
@@ -336,24 +316,18 @@ public class MaceBot extends Module {
             if (p == mc.player || p.isDead || p.getHealth() <= 0) continue;
             if (dist(mc.player, p) > range.getValue()) continue;
             if (ClientCore.getInstance().getFriendManager().isFriend(p.getName())) continue;
-            Module antiBot = ClientCore.getInstance().getModuleManager().getModule("AntiBot");
-            if (antiBot instanceof net.shadow.module.impl.misc.AntiBot && antiBot.isEnabled()
-                    && ((net.shadow.module.impl.misc.AntiBot) antiBot).isBot(p)) continue;
             list.add(p);
         }
         if (list.isEmpty()) return null;
-        if (priority.is("Health")) {
-            list.sort(Comparator.comparingDouble(EntityLivingBase::getHealth));
-        } else {
-            list.sort(Comparator.comparingDouble(e -> dist(mc.player, e)));
-        }
+        if (priority.is("Health")) list.sort(Comparator.comparingDouble(EntityLivingBase::getHealth));
+        else list.sort(Comparator.comparingDouble(e -> dist(mc.player, e)));
         return list.get(0);
     }
 
     private static void face(Minecraft mc, EntityLivingBase t) {
-        double lx = t.posX + (t.posX - t.lastTickPosX) * 2.0;
-        double ly = t.posY + t.getEyeHeight() * 0.7 + (t.posY - t.lastTickPosY) * 2.0;
-        double lz = t.posZ + (t.posZ - t.lastTickPosZ) * 2.0;
+        double lx = t.posX + (t.posX - t.lastTickPosX);
+        double ly = t.posY + t.getEyeHeight() * 0.5 + (t.posY - t.lastTickPosY);
+        double lz = t.posZ + (t.posZ - t.lastTickPosZ);
         double dx = lx - mc.player.posX;
         double dy = ly - (mc.player.posY + mc.player.getEyeHeight());
         double dz = lz - mc.player.posZ;
@@ -370,8 +344,7 @@ public class MaceBot extends Module {
     }
 
     private static boolean sprintOk(Minecraft mc) {
-        return !mc.player.isSneaking() && !mc.player.isElytraFlying()
-                && mc.player.getFoodStats().getFoodLevel() > 6;
+        return !mc.player.isSneaking() && mc.player.getFoodStats().getFoodLevel() > 6;
     }
 
     private void holdForward(Minecraft mc, boolean on) {
@@ -397,5 +370,6 @@ public class MaceBot extends Module {
         reset(Minecraft.getMinecraft());
         recoverLeft = 0;
         snowballCooldown = 0;
+        attackCooldown = 0;
     }
 }

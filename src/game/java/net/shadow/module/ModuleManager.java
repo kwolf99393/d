@@ -122,6 +122,7 @@ public final class ModuleManager {
         register(new SpeedHUD());
         register(new NotificationsHUD());
         register(new Radar());
+        register(new Minimap());
 
         ClientCore.getInstance().getEventBus().register(KeyEvent.class, this::onKey, this);
     }
